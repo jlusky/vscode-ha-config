@@ -763,7 +763,7 @@
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint-config-prettier": "^10.1.9",
     "glob": "^14.0.6",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.2",
