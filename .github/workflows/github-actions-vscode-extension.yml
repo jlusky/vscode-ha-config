@@ -112,25 +112,63 @@ jobs:
         run: npm test
 
   # The single required check for branch protection. It always runs, and passes only if
-  # every job it depends on succeeded or was skipped (docs-only PR).
+  # every job it depends on succeeded or was skipped (docs-only PR). The one exception is a
+  # macOS job GitHub cancelled because no hosted macOS runner picked it up: that passes with a
+  # warning, so a full macOS queue doesn't block merging or releasing. A macOS job that ran
+  # and failed still fails this check.
   result:
     name: Extension result
     if: always()
     needs: [changes, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      # List this run's jobs and read the macOS job's annotations
+      actions: read
+      checks: read
     steps:
       - name: ✅ Check job results
         env:
+          GH_TOKEN: ${{ github.token }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          CHANGES: ${{ needs.changes.result }}
         run: |
+          set -euo pipefail
           echo "Job results: $RESULTS"
+          ok=true
           for result in $RESULTS; do
             case "$result" in
               success|skipped) ;;
-              *) echo "A required job did not succeed"; exit 1 ;;
+              *) ok=false ;;
             esac
           done
+          if [ "$ok" = true ]; then
+            exit 0
+          fi
+          # Look at each Build & Test job of this attempt (jobs kept from an earlier attempt
+          # are listed too)
+          jobs=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name | startswith("Build & Test")) | "\(.id)\t\(.conclusion)\t\(.name)"')
+          if [ "$CHANGES" != "success" ] || [ -z "$jobs" ]; then
+            echo "A required job did not succeed"
+            exit 1
+          fi
+          while IFS=$'\t' read -r id conclusion name; do
+            if [ "$conclusion" = "success" ]; then
+              continue
+            fi
+            if [ "$name" = "Build & Test (macos-latest)" ] && [ "$conclusion" = "cancelled" ] &&
+              gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message' |
+                grep -q "was not acquired by Runner"; then
+              echo "::warning::No macOS runner picked up '$name', so it didn't run. Only the other platforms were tested."
+              continue
+            fi
+            echo "$name: $conclusion"
+            echo "A required job did not succeed"
+            exit 1
+          done <<< "$jobs"
 
   # Runs when a GitHub release is published (normally the Release Drafter draft), or for a
   # manual run with release_tag, after the build and tests pass. The version comes from the
