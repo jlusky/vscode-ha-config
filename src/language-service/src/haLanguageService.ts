@@ -39,6 +39,20 @@ import { IConfigurationService } from "./configuration";
 import { applyIgnoreDirectives } from "./utils/ignoreDirectives";
 import { findKeyValues, KeyValue } from "./utils/keyValues";
 
+// The keys that hold an automation's or script's steps
+const STEP_BLOCK_KEYS = new Set(["action", "actions", "sequence"]);
+// Those, and the keys of steps that hold more steps: choose (its options' sequence and its
+// default), if (then and else), repeat (sequence) and parallel
+const NESTED_STEP_KEYS = new Set([
+  ...STEP_BLOCK_KEYS,
+  "choose",
+  "default",
+  "then",
+  "else",
+  "repeat",
+  "parallel",
+]);
+
 export class HomeAssistantLanguageService {
   private templateCache = new Map<string, { value: string; timestamp: number }>();
   private readonly CACHE_DURATION = 30000; // 30 seconds
@@ -296,14 +310,32 @@ export class HomeAssistantLanguageService {
     const diagnostics: Diagnostic[] = [];
 
     for (const keyValue of findKeyValues(text, keys)) {
-      const source = text.slice(keyValue.start, keyValue.end);
-      const parts = options.splitCommas ? keyValue.value.split(",") : [keyValue.value];
-      // Where each part starts in the source; quotes and escapes shift it, so it's searched
-      let searchFrom = 0;
+      const { value } = keyValue;
+      // A template is checked by Home Assistant when it renders, so the whole value is
+      // skipped before splitting it: a comma inside a template isn't a list separator
+      if (value.includes("{{") || value.includes("{%") || value.includes("}}")) {
+        continue;
+      }
 
+      // Where the value's text starts in the document, when it's written as is: plain, or
+      // quoted without escapes. Otherwise a part's place isn't known, and a warning covers
+      // the whole value.
+      const source = text.slice(keyValue.start, keyValue.end);
+      let valueStart: number | undefined;
+      if (source === value) {
+        valueStart = keyValue.start;
+      } else if (source.slice(1, -1) === value) {
+        valueStart = keyValue.start + 1;
+      }
+
+      const parts = options.splitCommas ? value.split(",") : [value];
+      let partStart = 0;
       for (const part of parts) {
+        const offset = partStart;
+        partStart += part.length + 1;
+
         const id = part.trim();
-        if (id === "" || id.includes("{{") || id.includes("{%") || id.includes("}}")) {
+        if (id === "") {
           continue;
         }
         const result = check(id, keyValue);
@@ -312,13 +344,9 @@ export class HomeAssistantLanguageService {
         }
         let start = keyValue.start;
         let end = keyValue.end;
-        if (parts.length > 1) {
-          const index = source.indexOf(id, searchFrom);
-          if (index !== -1) {
-            start = keyValue.start + index;
-            end = start + id.length;
-            searchFrom = index + id.length;
-          }
+        if (parts.length > 1 && valueStart !== undefined) {
+          start = valueStart + offset + (part.length - part.trimStart().length);
+          end = start + id.length;
         }
         diagnostics.push({
           severity: 2, // Warning
@@ -530,12 +558,15 @@ export class HomeAssistantLanguageService {
         document,
         ServicesCompletionContribution.propertyMatches,
         (actionId, { path }) => {
-          // Only in an automation's or script's actions: under a top-level automation: or
-          // script: key, inside an action, actions or sequence block. Elsewhere action: is
-          // used for other things, such as tap actions in dashboards.
+          // Only in an automation's or script's steps: under a top-level automation: or
+          // script: key, inside an action, actions or sequence block, and from there only
+          // through keys that hold more steps (choose, then, parallel ...). Elsewhere action:
+          // is data, such as a variable, service data or a tap action in a dashboard.
+          const firstStepsKey = path.findIndex((key) => STEP_BLOCK_KEYS.has(key));
           const inActions =
             (path[0] === "automation" || path[0] === "script") &&
-            path.some((key) => key === "action" || key === "actions" || key === "sequence");
+            firstStepsKey !== -1 &&
+            path.slice(firstStepsKey).every((key) => NESTED_STEP_KEYS.has(key));
           if (
             !inActions ||
             !/^[a-z_]+\.[a-z0-9_]+$/.test(actionId) ||

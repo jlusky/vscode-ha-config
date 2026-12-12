@@ -197,6 +197,59 @@ suite("Registry key matching", () => {
     assert.deepEqual(await warnings(text), ["3:16-29 unknown-action light.missing"]);
   });
 
+  test("checks actions in nested steps, but not in variables or service data", async () => {
+    const text = [
+      "script:",
+      "  demo:",
+      "    sequence:",
+      "      - variables:",
+      "          action: light.missing",
+      "      - action: light.turn_on",
+      "        data:",
+      "          action: light.missing",
+      "      - choose:",
+      "          - conditions: []",
+      "            sequence:",
+      "              - action: light.missing",
+      "        default:",
+      "          - if: []",
+      "            then:",
+      "              - parallel:",
+      "                  - action: light.missing",
+      "",
+    ].join("\n");
+    assert.deepEqual(await warnings(text), [
+      "11:24-37 unknown-action light.missing",
+      "16:28-41 unknown-action light.missing",
+    ]);
+  });
+
+  test("skips a template with commas as a whole", async () => {
+    const text =
+      "target:\n  entity_id: \"{{ 'light.a, light.missing' if false else 'light.kitchen' }}\"\n";
+    assert.deepEqual(await warnings(text), []);
+  });
+
+  test("underlines the comma item that's unknown, after a known one", async () => {
+    // light.hall exists, and light.ha is its prefix: the warning must be on the second item
+    const text = [
+      "target:",
+      "  entity_id: light.hall, light.ha",
+      "other:",
+      "  entity_id: \"light.hall, \\u006cight.ha\"",
+      "",
+    ].join("\n");
+    assert.deepEqual(await warnings(text), [
+      "1:25-33 unknown-entity light.ha",
+      // An escape in the value: the place of each item isn't known, so the whole value
+      "3:13-40 unknown-entity \"light.hall, \\u006cight.ha\"",
+    ]);
+  });
+
+  test("skips a tagged list as a whole", async () => {
+    assert.deepEqual(await warnings("target:\n  label_id: !!seq [missing]\n"), []);
+  });
+
   test("reads every document in a multi-document file", async () => {
     assert.deepEqual(await warnings("area_id: attic\n---\narea_id: cellar\n"), [
       "0:9-14 unknown-area attic",

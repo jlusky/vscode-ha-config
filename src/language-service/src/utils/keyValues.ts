@@ -52,6 +52,10 @@ export function findKeyValues(text: string, keys: readonly string[]): KeyValue[]
             path.push(ancestor.key.value);
           }
         }
+        // A tagged list (!input, !!seq ...) is skipped as a whole, like a tagged value
+        if (isSeq(pair.value) && pair.value.tag !== undefined) {
+          return;
+        }
         const items = isSeq(pair.value) ? pair.value.items : [pair.value];
         for (const item of items) {
           if (
