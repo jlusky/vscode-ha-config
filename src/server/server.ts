@@ -17,12 +17,19 @@ import { IncludeDefinitionProvider } from "../language-service/src/definition/in
 import { ScriptDefinitionProvider } from "../language-service/src/definition/scripts";
 import { SecretsDefinitionProvider } from "../language-service/src/definition/secrets";
 import { VsCodeFileAccessor } from "./fileAccessor";
+import { trustSystemCertificates } from "../language-service/src/home-assistant/systemCertificates";
 
 const connection = createConnection(ProposedFeatures.all, undefined, undefined);
 
 console.log = connection.console.log.bind(connection.console);
 console.warn = connection.window.showWarningMessage.bind(connection.window);
 console.error = connection.window.showErrorMessage.bind(connection.window);
+
+// Trust the CAs the operating system trusts, like a browser, before connecting to Home Assistant
+const systemCertificates = trustSystemCertificates();
+if (systemCertificates > 0) {
+  console.log(`Trusting ${systemCertificates} more CAs from the system's certificate store`);
+}
 
 const documents = new TextDocuments(TextDocument);
 documents.listen(connection);
