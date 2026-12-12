@@ -10,6 +10,8 @@ export interface IConfigurationService {
   autoRenderTemplates: boolean;
   /** Trust the CAs the operating system trusts, as well as Node's own */
   useSystemCertificates: boolean;
+  /** Have the connected Home Assistant check automations and scripts */
+  validateWithHomeAssistant: boolean;
   /** Use static mock HA registries for local Extension Host testing. */
   devMockConnection: boolean;
   updateConfiguration(config: DidChangeConfigurationParams): void;
@@ -22,6 +24,7 @@ export interface HomeAssistantConfiguration {
   disableAutomaticFileAssociation: boolean;
   autoRenderTemplates: boolean;
   useSystemCertificates?: boolean;
+  validateWithHomeAssistant?: boolean;
   devMockConnection?: boolean;
 }
 
@@ -39,6 +42,8 @@ export class ConfigurationService implements IConfigurationService {
   public autoRenderTemplates = true;
 
   public useSystemCertificates = true;
+
+  public validateWithHomeAssistant = true;
 
   public devMockConnection = false;
 
@@ -88,6 +93,7 @@ export class ConfigurationService implements IConfigurationService {
       this.disableAutomaticFileAssociation = !!incoming.disableAutomaticFileAssociation;
       this.autoRenderTemplates = incoming.autoRenderTemplates !== undefined ? !!incoming.autoRenderTemplates : true;
       this.useSystemCertificates = incoming.useSystemCertificates !== undefined ? !!incoming.useSystemCertificates : true;
+      this.validateWithHomeAssistant = incoming.validateWithHomeAssistant !== undefined ? !!incoming.validateWithHomeAssistant : true;
       if (incoming.devMockConnection !== undefined) {
         this.devMockConnection = !!incoming.devMockConnection;
       }
