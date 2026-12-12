@@ -19,43 +19,46 @@ export class SystemCertificateTrust {
   // The CAs Node trusted before this changed anything, read the first time it's needed
   private initial: string[] | undefined;
   private trusted = false;
+  // Set when the store couldn't be read, so it isn't tried (and logged) again on every change
+  private unavailable = false;
 
   constructor(private store: TlsCertificateStore = tls) {}
 
   /**
-   * Trusts the system's CAs or stops trusting them. Returns whether the trusted CAs changed:
-   * false when they already were as asked, when Node can't read the system's CAs (older than
-   * 22.19 or 24.5) or when the store can't be read.
+   * Trusts the system's CAs or stops trusting them. Nothing changes when they already are as
+   * asked, when Node can't read the system's CAs (older than 22.19 or 24.5) or when the store
+   * couldn't be read before.
    */
-  public apply(enabled: boolean): boolean {
+  public apply(enabled: boolean): void {
     const store = this.store;
     if (
       enabled === this.trusted ||
+      this.unavailable ||
       typeof store.getCACertificates !== "function" ||
       typeof store.setDefaultCACertificates !== "function"
     ) {
-      return false;
+      return;
     }
     try {
       this.initial ??= store.getCACertificates("default");
       if (!enabled) {
         store.setDefaultCACertificates(this.initial);
         this.trusted = false;
-        return true;
+        return;
       }
       const known = new Set(this.initial);
       // The system store can list a CA more than once (in several of its stores)
-      const added = [...new Set(store.getCACertificates("system"))].filter((cert) => !known.has(cert));
-      this.trusted = true;
-      if (added.length === 0) {
-        return false;
+      const added = [...new Set(store.getCACertificates("system"))].filter(
+        (cert) => !known.has(cert),
+      );
+      if (added.length > 0) {
+        store.setDefaultCACertificates([...this.initial, ...added]);
+        console.log(`Trusting ${added.length} more CAs from the system's certificate store`);
       }
-      store.setDefaultCACertificates([...this.initial, ...added]);
-      console.log(`Trusting ${added.length} more CAs from the system's certificate store`);
-      return true;
+      this.trusted = true;
     } catch (error) {
-      console.log("Could not change the trusted certificates:", error);
-      return false;
+      this.unavailable = true;
+      console.log("Could not change the trusted certificates, using Node's own:", error);
     }
   }
 }

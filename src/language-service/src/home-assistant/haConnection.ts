@@ -4,6 +4,7 @@ import {
   MarkupContent,
 } from "vscode-languageserver-protocol";
 import axios, { Method } from "axios";
+import * as https from "https";
 import {
   type Connection,
   type HassEntities,
@@ -16,6 +17,7 @@ import {
 } from "home-assistant-js-websocket";
 import { IConfigurationService } from "../configuration";
 import { createSocket } from "./socket";
+import { SystemCertificateTrust } from "./systemCertificates";
 import {
   DEV_MOCK_AREAS,
   DEV_MOCK_DEVICES,
@@ -178,7 +180,43 @@ export class HaConnection implements IHaConnection {
   // Track the last entity count to avoid logging duplicate messages
   private lastEntityCount: number | undefined;
 
-  constructor(private configurationService: IConfigurationService) {}
+  // The agent of the REST calls, made for the current certificate settings (see getHttpsAgent)
+  private httpsAgent: https.Agent | undefined;
+
+  constructor(
+    private configurationService: IConfigurationService,
+    private certificateTrust: Pick<SystemCertificateTrust, "apply"> = new SystemCertificateTrust(),
+  ) {}
+
+  /**
+   * The CAs to trust, as the useSystemCertificates setting says: set before each connection,
+   * so a change of the setting is in place when the connection reconnects for it
+   */
+  private applyCertificateSettings(): void {
+    this.certificateTrust.apply(this.configurationService.useSystemCertificates);
+  }
+
+  /**
+   * The agent for the REST calls. Its own, not the shared https.globalAgent: it checks
+   * certificates as ignoreCertificates says, like the WebSocket, and it's replaced when the
+   * connection reconnects, so a socket or TLS session kept alive from before a change of the
+   * certificate settings isn't reused.
+   */
+  private getHttpsAgent(): https.Agent {
+    if (!this.httpsAgent) {
+      this.applyCertificateSettings();
+      this.httpsAgent = new https.Agent({
+        keepAlive: true,
+        rejectUnauthorized: !this.configurationService.ignoreCertificates,
+      });
+    }
+    return this.httpsAgent;
+  }
+
+  private resetHttpsAgent(): void {
+    this.httpsAgent?.destroy();
+    this.httpsAgent = undefined;
+  }
 
   public tryConnect = async (): Promise<void> => {
     try {
@@ -228,6 +266,8 @@ export class HaConnection implements IHaConnection {
       console.log("Connection already exists, reusing existing connection");
       return;
     }
+
+    this.applyCertificateSettings();
 
     // Log connection details before creating auth
     console.log(`Creating Home Assistant connection to URL: ${this.configurationService.url}`);
@@ -316,6 +356,8 @@ export class HaConnection implements IHaConnection {
         url: this.configurationService.url,
         ignoreCertificates: this.configurationService.ignoreCertificates,
         useSystemCertificates: this.configurationService.useSystemCertificates,
+        // Stored too, or it always differs from the setting and every change reconnects
+        devMockConnection: this.configurationService.devMockConnection,
       };
       console.log("Stored successful connection configuration for future reference");
       
@@ -487,6 +529,8 @@ export class HaConnection implements IHaConnection {
     }
     
     this.disconnect();
+    // REST calls start over too, with the certificate settings as they are now
+    this.resetHttpsAgent();
 
     // Reset connection state to force full reconnection
     this.connection = undefined;
@@ -512,6 +556,8 @@ export class HaConnection implements IHaConnection {
         url: this.configurationService.url,
         ignoreCertificates: this.configurationService.ignoreCertificates,
         useSystemCertificates: this.configurationService.useSystemCertificates,
+        // Stored too, or it always differs from the setting and every change reconnects
+        devMockConnection: this.configurationService.devMockConnection,
       };
       
       // Notify about successful reconnection
@@ -1422,6 +1468,7 @@ export class HaConnection implements IHaConnection {
       const resp = await axios.request({
         method,
         url: `${this.configurationService.url}/api/${api}`,
+        httpsAgent: this.getHttpsAgent(),
         headers: {
           Authorization: `Bearer ${this.configurationService.token}`,
         },
@@ -1479,6 +1526,7 @@ export class HaConnection implements IHaConnection {
       const resp = await axios.request({
         method: "POST",
         url: `${this.configurationService.url}/api/services/${domain}/${service}`,
+        httpsAgent: this.getHttpsAgent(),
         headers: {
           Authorization: `Bearer ${this.configurationService.token}`,
         },

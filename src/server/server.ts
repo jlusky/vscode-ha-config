@@ -17,17 +17,12 @@ import { IncludeDefinitionProvider } from "../language-service/src/definition/in
 import { ScriptDefinitionProvider } from "../language-service/src/definition/scripts";
 import { SecretsDefinitionProvider } from "../language-service/src/definition/secrets";
 import { VsCodeFileAccessor } from "./fileAccessor";
-import { SystemCertificateTrust } from "../language-service/src/home-assistant/systemCertificates";
 
 const connection = createConnection(ProposedFeatures.all, undefined, undefined);
 
 console.log = connection.console.log.bind(connection.console);
 console.warn = connection.window.showWarningMessage.bind(connection.window);
 console.error = connection.window.showErrorMessage.bind(connection.window);
-
-// Trusts the CAs the operating system trusts, like a browser, with the useSystemCertificates
-// setting: set before connecting to Home Assistant, and again when the setting changes
-const systemCertificateTrust = new SystemCertificateTrust();
 
 const documents = new TextDocuments(TextDocument);
 documents.listen(connection);
@@ -58,7 +53,6 @@ connection.onInitialize(async (params) => {
   } else {
     console.log("No Home Assistant configuration in initialization options");
   }
-  systemCertificateTrust.apply(configurationService.useSystemCertificates);
   const haConnection = new HaConnection(configurationService);
   const fileAccessor = new VsCodeFileAccessor(params.rootUri, documents);
   const haConfigInstance = new HomeAssistantConfiguration(fileAccessor);
@@ -232,8 +226,6 @@ connection.onInitialize(async (params) => {
     
     // Update the configuration service with the new settings
     configurationService.updateConfiguration(config);
-    // Before reconnecting: a change of the setting makes the connection reconnect
-    systemCertificateTrust.apply(configurationService.useSystemCertificates);
     
     // Notify connection handler to update connection if needed
     await haConnection.notifyConfigUpdate();
