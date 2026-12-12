@@ -201,6 +201,9 @@ suite("Registry key matching", () => {
     const text = [
       "script:",
       "  demo:",
+      "    variables:",
+      "      sequence:",
+      "        action: light.missing",
       "    sequence:",
       "      - variables:",
       "          action: light.missing",
@@ -219,8 +222,8 @@ suite("Registry key matching", () => {
       "",
     ].join("\n");
     assert.deepEqual(await warnings(text), [
-      "11:24-37 unknown-action light.missing",
-      "16:28-41 unknown-action light.missing",
+      "14:24-37 unknown-action light.missing",
+      "19:28-41 unknown-action light.missing",
     ]);
   });
 

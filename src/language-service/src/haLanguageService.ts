@@ -558,15 +558,17 @@ export class HomeAssistantLanguageService {
         document,
         ServicesCompletionContribution.propertyMatches,
         (actionId, { path }) => {
-          // Only in an automation's or script's steps: under a top-level automation: or
-          // script: key, inside an action, actions or sequence block, and from there only
-          // through keys that hold more steps (choose, then, parallel ...). Elsewhere action:
-          // is data, such as a variable, service data or a tap action in a dashboard.
-          const firstStepsKey = path.findIndex((key) => STEP_BLOCK_KEYS.has(key));
+          // Only in an automation's or script's steps, starting at its own steps key: an
+          // automation's actions (automation: is a list, so the key comes right after it) or a
+          // script's sequence (after the script's name). From there, only through keys that
+          // hold more steps (choose, then, parallel ...). Elsewhere action: is data, such as a
+          // variable, service data or a tap action in a dashboard, even when a key named
+          // sequence is above it.
+          const stepsKeyAt = path[0] === "automation" ? 1 : path[0] === "script" ? 2 : -1;
           const inActions =
-            (path[0] === "automation" || path[0] === "script") &&
-            firstStepsKey !== -1 &&
-            path.slice(firstStepsKey).every((key) => NESTED_STEP_KEYS.has(key));
+            stepsKeyAt !== -1 &&
+            STEP_BLOCK_KEYS.has(path[stepsKeyAt]) &&
+            path.slice(stepsKeyAt).every((key) => NESTED_STEP_KEYS.has(key));
           if (
             !inActions ||
             !/^[a-z_]+\.[a-z0-9_]+$/.test(actionId) ||
