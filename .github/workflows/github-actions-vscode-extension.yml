@@ -111,26 +111,44 @@ jobs:
         if: runner.os == 'macOS'
         run: npm test
 
+      - name: 🧪 Test the Extension result script
+        if: runner.os == 'Linux'
+        run: bash scripts/ci-result.test.sh
+
   # The single required check for branch protection. It always runs, and passes only if
-  # every job it depends on succeeded or was skipped (docs-only PR).
+  # every job it depends on succeeded or was skipped (docs-only PR). On pull requests and dev
+  # pushes, a macOS job GitHub cancelled because no hosted macOS runner picked it up passes
+  # with a warning, so a full macOS queue doesn't block merging. Releases still need every job
+  # to pass. See scripts/ci-result.sh.
   result:
     name: Extension result
     if: always()
     needs: [changes, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      # List this run's jobs and read the macOS job's annotations
+      actions: read
+      checks: read
     steps:
+      - name: ⤵️ Check out the script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-result.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: ✅ Check job results
         env:
+          GH_TOKEN: ${{ github.token }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "Job results: $RESULTS"
-          for result in $RESULTS; do
-            case "$result" in
-              success|skipped) ;;
-              *) echo "A required job did not succeed"; exit 1 ;;
-            esac
-          done
+          CHANGES: ${{ needs.changes.result }}
+          # The ci job's name, which its matrix jobs start with
+          BUILD_JOB: Build & Test
+          EVENT: ${{ github.event_name }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: bash scripts/ci-result.sh
 
   # Runs when a GitHub release is published (normally the Release Drafter draft), or for a
   # manual run with release_tag, after the build and tests pass. The version comes from the
@@ -143,9 +161,11 @@ jobs:
   package:
     name: Package Extension
     needs: result
+    # always() so only Extension result decides, not the jobs before it
     if: >-
+      always() && needs.result.result == 'success' && (
       (github.event_name == 'release' && !github.event.release.prerelease) ||
-      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
