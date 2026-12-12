@@ -799,7 +799,7 @@
       "diff": "^8.0.4"
     },
     "glob": "$glob",
-    "minimatch": "^11.0.1",
+    "minimatch": "^11.0.10",
     "serialize-javascript": "^7.1.3"
   }
 }
