@@ -4,6 +4,7 @@ import {
   MarkupContent,
 } from "vscode-languageserver-protocol";
 import axios, { Method } from "axios";
+import * as https from "https";
 import {
   type Connection,
   type HassEntities,
@@ -16,6 +17,7 @@ import {
 } from "home-assistant-js-websocket";
 import { IConfigurationService } from "../configuration";
 import { createSocket } from "./socket";
+import { SystemCertificateTrust } from "./systemCertificates";
 import {
   DEV_MOCK_AREAS,
   DEV_MOCK_DEVICES,
@@ -167,6 +169,7 @@ export class HaConnection implements IHaConnection {
     token?: string;
     url?: string;
     ignoreCertificates?: boolean;
+    useSystemCertificates?: boolean;
     devMockConnection?: boolean;
   } = {};
 
@@ -177,7 +180,43 @@ export class HaConnection implements IHaConnection {
   // Track the last entity count to avoid logging duplicate messages
   private lastEntityCount: number | undefined;
 
-  constructor(private configurationService: IConfigurationService) {}
+  // The agent of the REST calls, made for the current certificate settings (see getHttpsAgent)
+  private httpsAgent: https.Agent | undefined;
+
+  constructor(
+    private configurationService: IConfigurationService,
+    private certificateTrust: Pick<SystemCertificateTrust, "apply"> = new SystemCertificateTrust(),
+  ) {}
+
+  /**
+   * The CAs to trust, as the useSystemCertificates setting says: set before each connection,
+   * so a change of the setting is in place when the connection reconnects for it
+   */
+  private applyCertificateSettings(): void {
+    this.certificateTrust.apply(this.configurationService.useSystemCertificates);
+  }
+
+  /**
+   * The agent for the REST calls. Its own, not the shared https.globalAgent: it checks
+   * certificates as ignoreCertificates says, like the WebSocket, and it's replaced when the
+   * connection reconnects, so a socket or TLS session kept alive from before a change of the
+   * certificate settings isn't reused.
+   */
+  private getHttpsAgent(): https.Agent {
+    if (!this.httpsAgent) {
+      this.applyCertificateSettings();
+      this.httpsAgent = new https.Agent({
+        keepAlive: true,
+        rejectUnauthorized: !this.configurationService.ignoreCertificates,
+      });
+    }
+    return this.httpsAgent;
+  }
+
+  private resetHttpsAgent(): void {
+    this.httpsAgent?.destroy();
+    this.httpsAgent = undefined;
+  }
 
   public tryConnect = async (): Promise<void> => {
     try {
@@ -187,6 +226,7 @@ export class HaConnection implements IHaConnection {
           token: this.configurationService.token,
           url: this.configurationService.url,
           ignoreCertificates: this.configurationService.ignoreCertificates,
+          useSystemCertificates: this.configurationService.useSystemCertificates,
           devMockConnection: true,
         };
         if (this.onConnectionEstablished) {
@@ -226,6 +266,8 @@ export class HaConnection implements IHaConnection {
       console.log("Connection already exists, reusing existing connection");
       return;
     }
+
+    this.applyCertificateSettings();
 
     // Log connection details before creating auth
     console.log(`Creating Home Assistant connection to URL: ${this.configurationService.url}`);
@@ -312,7 +354,10 @@ export class HaConnection implements IHaConnection {
       this.lastSuccessfulConfig = {
         token: this.configurationService.token,
         url: this.configurationService.url,
-        ignoreCertificates: this.configurationService.ignoreCertificates
+        ignoreCertificates: this.configurationService.ignoreCertificates,
+        useSystemCertificates: this.configurationService.useSystemCertificates,
+        // Stored too, or it always differs from the setting and every change reconnects
+        devMockConnection: this.configurationService.devMockConnection,
       };
       console.log("Stored successful connection configuration for future reference");
       
@@ -459,17 +504,29 @@ export class HaConnection implements IHaConnection {
     // Check if the token or URL has changed since last successful connection
     const tokenChanged = this.lastSuccessfulConfig.token !== this.configurationService.token;
     const urlChanged = this.lastSuccessfulConfig.url !== this.configurationService.url;
-    const certSettingChanged = this.lastSuccessfulConfig.ignoreCertificates !== this.configurationService.ignoreCertificates;
+    const certSettingChanged =
+      this.lastSuccessfulConfig.ignoreCertificates !== this.configurationService.ignoreCertificates ||
+      this.lastSuccessfulConfig.useSystemCertificates !==
+        this.configurationService.useSystemCertificates;
     const mockSettingChanged =
       this.lastSuccessfulConfig.devMockConnection !==
       this.configurationService.devMockConnection;
     
-    if (!tokenChanged && !urlChanged && !certSettingChanged && !mockSettingChanged) {
+    const changed = tokenChanged || urlChanged || certSettingChanged || mockSettingChanged;
+    // Without a connection, any change is a reason to try again: the last attempt may have
+    // failed, and lastSuccessfulConfig is only what last worked, so a setting put back to that
+    // value wouldn't count as a change
+    const connected = this.connection !== undefined;
+    if (!changed && connected) {
       console.log("No relevant configuration changes detected, skipping reconnection");
       return;
     }
-    
-    console.log("Configuration changes detected, reconnecting to Home Assistant...");
+
+    if (changed) {
+      console.log("Configuration changes detected, reconnecting to Home Assistant...");
+    } else {
+      console.log("Not connected to Home Assistant, trying to connect again...");
+    }
     if (tokenChanged) {
       console.log("Token has changed, reconnection required");
     }
@@ -481,6 +538,8 @@ export class HaConnection implements IHaConnection {
     }
     
     this.disconnect();
+    // REST calls start over too, with the certificate settings as they are now
+    this.resetHttpsAgent();
 
     // Reset connection state to force full reconnection
     this.connection = undefined;
@@ -495,60 +554,17 @@ export class HaConnection implements IHaConnection {
     // Clear caches to release memory
     this.currentEntitiesCache = undefined;
     this.currentServicesCache = undefined;
-    
-    try {
-      await this.tryConnect();
+
+    // tryConnect doesn't throw: a failure is logged, and reported with onConnectionFailed, by
+    // createConnection. On success, createConnection also stores lastSuccessfulConfig and calls
+    // onConnectionEstablished, so only the outcome is logged here.
+    await this.tryConnect();
+    if (this.connection !== undefined) {
       console.log("Successfully reconnected to Home Assistant after configuration update");
-      
-      // Update last successful configuration
-      this.lastSuccessfulConfig = {
-        token: this.configurationService.token,
-        url: this.configurationService.url,
-        ignoreCertificates: this.configurationService.ignoreCertificates
-      };
-      
-      // Notify about successful reconnection
-      if (this.onConnectionEstablished) {
-        try {
-          // Get instance name if possible
-          let instanceName;
-          let version;
-          try {
-            const configResponse = await this.callApi("get", "config");
-            if (configResponse && typeof configResponse === "object") {
-              instanceName = configResponse.location_name;
-              version = configResponse.version;
-            }
-          } catch (error) {
-            console.log("Could not fetch Home Assistant instance name after reconnection:", error);
-          }
-          
-          this.onConnectionEstablished({
-            name: instanceName,
-            version: version
-          });
-        } catch (cbError) {
-          console.error("Error in connection established callback after config update:", cbError);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to reconnect after configuration update:", error);
-      
-      // Notify about connection failure
-      if (this.onConnectionFailed) {
-        let errorMessage = "Unknown error";
-        if (typeof error === "string") {
-          errorMessage = error;
-        } else if (error && typeof error === "object" && "message" in error) {
-          errorMessage = error.message as string;
-        }
-        try {
-          this.onConnectionFailed(errorMessage);
-        } catch (cbError) {
-          console.error("Error in connection failed callback after config update:", cbError);
-        }
-      }
-      // Error is already displayed in logs via error handler
+    } else if (!this.configurationService.isConfigured) {
+      console.log("Not reconnecting to Home Assistant: the URL or token is missing");
+    } else {
+      console.log("Could not reconnect to Home Assistant after configuration update");
     }
   };
 
@@ -1415,6 +1431,7 @@ export class HaConnection implements IHaConnection {
       const resp = await axios.request({
         method,
         url: `${this.configurationService.url}/api/${api}`,
+        httpsAgent: this.getHttpsAgent(),
         headers: {
           Authorization: `Bearer ${this.configurationService.token}`,
         },
@@ -1472,6 +1489,7 @@ export class HaConnection implements IHaConnection {
       const resp = await axios.request({
         method: "POST",
         url: `${this.configurationService.url}/api/services/${domain}/${service}`,
+        httpsAgent: this.getHttpsAgent(),
         headers: {
           Authorization: `Bearer ${this.configurationService.token}`,
         },

@@ -8,6 +8,8 @@ export interface IConfigurationService {
   ignoreCertificates: boolean;
   disableAutomaticFileAssociation: boolean;
   autoRenderTemplates: boolean;
+  /** Trust the CAs the operating system trusts, as well as Node's own */
+  useSystemCertificates: boolean;
   /** Use static mock HA registries for local Extension Host testing. */
   devMockConnection: boolean;
   updateConfiguration(config: DidChangeConfigurationParams): void;
@@ -19,6 +21,7 @@ export interface HomeAssistantConfiguration {
   ignoreCertificates: boolean;
   disableAutomaticFileAssociation: boolean;
   autoRenderTemplates: boolean;
+  useSystemCertificates?: boolean;
   devMockConnection?: boolean;
 }
 
@@ -34,6 +37,8 @@ export class ConfigurationService implements IConfigurationService {
   public disableAutomaticFileAssociation = false;
 
   public autoRenderTemplates = true;
+
+  public useSystemCertificates = true;
 
   public devMockConnection = false;
 
@@ -82,6 +87,7 @@ export class ConfigurationService implements IConfigurationService {
       this.ignoreCertificates = !!incoming.ignoreCertificates;
       this.disableAutomaticFileAssociation = !!incoming.disableAutomaticFileAssociation;
       this.autoRenderTemplates = incoming.autoRenderTemplates !== undefined ? !!incoming.autoRenderTemplates : true;
+      this.useSystemCertificates = incoming.useSystemCertificates !== undefined ? !!incoming.useSystemCertificates : true;
       if (incoming.devMockConnection !== undefined) {
         this.devMockConnection = !!incoming.devMockConnection;
       }
