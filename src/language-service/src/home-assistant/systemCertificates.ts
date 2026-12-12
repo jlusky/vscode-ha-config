@@ -6,35 +6,56 @@ export type TlsCertificateStore = Partial<
 >;
 
 /**
- * Adds the operating system's trusted CAs (the Windows certificate store, the macOS keychain or
- * the Linux system bundle) to the CAs every TLS connection of this process trusts. Node only
- * trusts its own bundled CAs unless it's started with --use-system-ca or NODE_USE_SYSTEM_CA=1,
- * so a Home Assistant with a certificate from an enterprise or home CA, trusted by the system,
+ * Whether every TLS connection of this process also trusts the operating system's CAs (the
+ * Windows certificate store, the macOS keychain or the Linux system bundle). Node only trusts
+ * its own bundled CAs unless it's started with --use-system-ca or NODE_USE_SYSTEM_CA=1, so a
+ * Home Assistant with a certificate from an enterprise or home CA, trusted by the system,
  * fails with SELF_SIGNED_CERT_IN_CHAIN.
  *
- * Returns how many CAs were added: 0 when the system's are already trusted, or when this Node
- * can't read them (older than 22.19, or the store can't be read).
+ * Turning it off goes back to the CAs Node started with, so it can't take away system CAs
+ * that --use-system-ca or NODE_USE_SYSTEM_CA=1 added.
  */
-export function trustSystemCertificates(store: TlsCertificateStore = tls): number {
-  if (
-    typeof store.getCACertificates !== "function" ||
-    typeof store.setDefaultCACertificates !== "function"
-  ) {
-    return 0;
-  }
-  try {
-    const trusted = store.getCACertificates("default");
-    const known = new Set(trusted);
-    // The system store can list a CA more than once (in several of its stores)
-    const added = [...new Set(store.getCACertificates("system"))].filter(
-      (cert) => !known.has(cert),
-    );
-    if (added.length > 0) {
-      store.setDefaultCACertificates([...trusted, ...added]);
+export class SystemCertificateTrust {
+  // The CAs Node trusted before this changed anything, read the first time it's needed
+  private initial: string[] | undefined;
+  private trusted = false;
+
+  constructor(private store: TlsCertificateStore = tls) {}
+
+  /**
+   * Trusts the system's CAs or stops trusting them. Returns whether the trusted CAs changed:
+   * false when they already were as asked, when Node can't read the system's CAs (older than
+   * 22.19 or 24.5) or when the store can't be read.
+   */
+  public apply(enabled: boolean): boolean {
+    const store = this.store;
+    if (
+      enabled === this.trusted ||
+      typeof store.getCACertificates !== "function" ||
+      typeof store.setDefaultCACertificates !== "function"
+    ) {
+      return false;
     }
-    return added.length;
-  } catch (error) {
-    console.log("Could not add the system's trusted certificates:", error);
-    return 0;
+    try {
+      this.initial ??= store.getCACertificates("default");
+      if (!enabled) {
+        store.setDefaultCACertificates(this.initial);
+        this.trusted = false;
+        return true;
+      }
+      const known = new Set(this.initial);
+      // The system store can list a CA more than once (in several of its stores)
+      const added = [...new Set(store.getCACertificates("system"))].filter((cert) => !known.has(cert));
+      this.trusted = true;
+      if (added.length === 0) {
+        return false;
+      }
+      store.setDefaultCACertificates([...this.initial, ...added]);
+      console.log(`Trusting ${added.length} more CAs from the system's certificate store`);
+      return true;
+    } catch (error) {
+      console.log("Could not change the trusted certificates:", error);
+      return false;
+    }
   }
 }

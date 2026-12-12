@@ -48,6 +48,11 @@
             "type": "boolean",
             "description": "Enable insecure transport. Check this if you want to connect over an insecure HTTPS transport with a invalid certificate!"
           },
+          "vscode-ha-config.useSystemCertificates": {
+            "type": "boolean",
+            "default": true,
+            "description": "Trust the certificate authorities your operating system trusts (the Windows certificate store, the macOS keychain or the Linux system bundle) when connecting to Home Assistant, as well as the ones built into Node. Needed when Home Assistant's certificate comes from an enterprise or home CA. Turning it off doesn't take away system CAs that NODE_USE_SYSTEM_CA=1 adds."
+          },
           "vscode-ha-config.hostUrl": {
             "type": "string",
             "scope": "window",

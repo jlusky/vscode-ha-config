@@ -167,6 +167,7 @@ export class HaConnection implements IHaConnection {
     token?: string;
     url?: string;
     ignoreCertificates?: boolean;
+    useSystemCertificates?: boolean;
     devMockConnection?: boolean;
   } = {};
 
@@ -187,6 +188,7 @@ export class HaConnection implements IHaConnection {
           token: this.configurationService.token,
           url: this.configurationService.url,
           ignoreCertificates: this.configurationService.ignoreCertificates,
+          useSystemCertificates: this.configurationService.useSystemCertificates,
           devMockConnection: true,
         };
         if (this.onConnectionEstablished) {
@@ -312,7 +314,8 @@ export class HaConnection implements IHaConnection {
       this.lastSuccessfulConfig = {
         token: this.configurationService.token,
         url: this.configurationService.url,
-        ignoreCertificates: this.configurationService.ignoreCertificates
+        ignoreCertificates: this.configurationService.ignoreCertificates,
+        useSystemCertificates: this.configurationService.useSystemCertificates,
       };
       console.log("Stored successful connection configuration for future reference");
       
@@ -459,7 +462,10 @@ export class HaConnection implements IHaConnection {
     // Check if the token or URL has changed since last successful connection
     const tokenChanged = this.lastSuccessfulConfig.token !== this.configurationService.token;
     const urlChanged = this.lastSuccessfulConfig.url !== this.configurationService.url;
-    const certSettingChanged = this.lastSuccessfulConfig.ignoreCertificates !== this.configurationService.ignoreCertificates;
+    const certSettingChanged =
+      this.lastSuccessfulConfig.ignoreCertificates !== this.configurationService.ignoreCertificates ||
+      this.lastSuccessfulConfig.useSystemCertificates !==
+        this.configurationService.useSystemCertificates;
     const mockSettingChanged =
       this.lastSuccessfulConfig.devMockConnection !==
       this.configurationService.devMockConnection;
@@ -504,7 +510,8 @@ export class HaConnection implements IHaConnection {
       this.lastSuccessfulConfig = {
         token: this.configurationService.token,
         url: this.configurationService.url,
-        ignoreCertificates: this.configurationService.ignoreCertificates
+        ignoreCertificates: this.configurationService.ignoreCertificates,
+        useSystemCertificates: this.configurationService.useSystemCertificates,
       };
       
       // Notify about successful reconnection

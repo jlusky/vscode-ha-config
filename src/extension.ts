@@ -107,6 +107,7 @@ export async function activate(
             // Only the URL that belongs with the token: never a raw workspace setting
             hostUrl: url || "",
             ignoreCertificates: !!config.get<boolean>("ignoreCertificates"),
+            useSystemCertificates: config.get<boolean>("useSystemCertificates", true),
             devMockConnection: !!config.get<boolean>("devMockConnection"),
           }
         };
