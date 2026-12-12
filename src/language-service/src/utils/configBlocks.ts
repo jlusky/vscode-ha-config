@@ -169,19 +169,33 @@ function hasCustomTag(node: unknown): boolean {
  * keys and list indexes). The path is followed as far as it exists in the document. A scalar
  * is shown whole, a map or list by the key it's under (or its first line, for a list item).
  * A path that goes further than the document, such as a required key that's missing, is
- * shown at the last part that exists. An empty path is the block's key. With atKey (an error
- * about the key itself, such as one that isn't allowed), a key is shown, not its value.
+ * shown at the last part that exists, and the rest of the path is returned as missing. An
+ * empty path is the block's key. With atKey (an error about the key itself, such as one that
+ * isn't allowed), a key is shown, not its value.
  */
 export function locateError(
   text: string,
   block: ConfigBlock,
   path: readonly (string | number)[],
   options: { atKey?: boolean } = {},
-): { start: number; end: number } {
+): { start: number; end: number; missing: (string | number)[] } {
+  const place = locate(text, block, path, options.atKey ?? false);
+  return { ...place.range, missing: path.slice(place.found) };
+}
+
+/** The place of path, and how many of its parts were found in the document */
+function locate(
+  text: string,
+  block: ConfigBlock,
+  path: readonly (string | number)[],
+  atKey: boolean,
+): { range: { start: number; end: number }; found: number } {
   let node: unknown = block.node;
   let keyRange: [number, number] | undefined = [block.keyStart, block.keyEnd];
 
-  for (const segment of path) {
+  let found = 0;
+  for (; found < path.length; found++) {
+    const segment = path[found];
     if (isSeq(node) && typeof segment === "number" && isNode(node.items[segment])) {
       node = node.items[segment];
       keyRange = undefined;
@@ -203,18 +217,30 @@ export function locateError(
     }
   }
 
-  if (isScalar(node) && node.range && !(options.atKey && keyRange)) {
-    return { start: node.range[0], end: node.range[1] };
+  if (isScalar(node) && node.range && !(atKey && keyRange)) {
+    return { range: { start: node.range[0], end: node.range[1] }, found };
   }
   if (keyRange) {
-    return { start: keyRange[0], end: keyRange[1] };
+    return { range: { start: keyRange[0], end: keyRange[1] }, found };
   }
   if (isNode(node) && node.range) {
     // A list item that's a map or list: its first line
     const start = node.range[0];
     const lineEnd = text.indexOf("\n", start);
     const end = lineEnd === -1 ? node.range[1] : Math.min(lineEnd, node.range[1]);
-    return { start, end: text.slice(start, end).trimEnd().length + start };
+    return { range: { start, end: text.slice(start, end).trimEnd().length + start }, found };
   }
-  return { start: block.keyStart, end: block.keyEnd };
+  return { range: { start: block.keyStart, end: block.keyEnd }, found };
+}
+
+/**
+ * A path as text, for a message: keys joined with dots, list indexes in brackets, such as
+ * data.message or sequence[2].action
+ */
+export function formatPath(path: readonly (string | number)[]): string {
+  return path
+    .map((segment, i) =>
+      typeof segment === "number" ? `[${segment}]` : i === 0 ? segment : `.${segment}`,
+    )
+    .join("");
 }

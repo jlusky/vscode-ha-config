@@ -40,7 +40,7 @@ import { Includetype } from "./haConfig/dto";
 import { IConfigurationService } from "./configuration";
 import { applyIgnoreDirectives } from "./utils/ignoreDirectives";
 import { findKeyValues, KeyValue } from "./utils/keyValues";
-import { findConfigBlocks, locateError } from "./utils/configBlocks";
+import { findConfigBlocks, formatPath, locateError } from "./utils/configBlocks";
 
 // How long Home Assistant's answer for an automation or script is reused while it's unchanged,
 // how many answers are kept, and how many requests are sent at once
@@ -660,14 +660,18 @@ export class HomeAssistantLanguageService {
               ? blockResult.errors
               : [{ message: blockResult.error ?? "Invalid", path: [], code: null }];
             for (const error of errors) {
-              const { start, end } = locateError(text, block, error.path ?? [], {
+              const { start, end, missing } = locateError(text, block, error.path ?? [], {
                 // A key that isn't allowed is shown at the key, not at its value
                 atKey: error.code === "extra_keys_not_allowed",
               });
               diagnostics.push({
                 severity: 1, // Error: Home Assistant won't load it
                 range: Range.create(document.positionAt(start), document.positionAt(end)),
-                message: error.message,
+                // Shown where the path stops in the document, so say what it points at past
+                // there, such as the required key that's missing
+                message: missing.length > 0
+                  ? `${error.message}: ${formatPath(missing)}`
+                  : error.message,
                 source: "home-assistant",
                 code: "invalid-config",
               });

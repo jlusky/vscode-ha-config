@@ -133,6 +133,8 @@ suite("Validate with Home Assistant", () => {
         { message: "required key not provided", path: [1, "data", "message"] },
         { message: "extra keys not allowed", path: [1, "wat"], code: "extra_keys_not_allowed" },
         { message: "Unexpected value for condition", path: [2] },
+        // Past what's written from the start: shown at the block's key
+        { message: "required key not provided", path: [3, "sequence", 0, "action"] },
       ),
     });
     const text = [
@@ -154,8 +156,10 @@ suite("Validate with Home Assistant", () => {
     assert.deepEqual(await errors(text), [
       "11:8-11 extra keys not allowed",
       "12:8-23 Unexpected value for condition",
+      "4:4-11 required key not provided: [3].sequence[0].action",
       "7:21-25 Entity ID nope is an invalid entity ID",
-      "9:8-12 required key not provided",
+      // Shown at data, which exists, and named past it
+      "9:8-12 required key not provided: message",
     ]);
   });
 
