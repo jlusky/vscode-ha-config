@@ -45,6 +45,8 @@ suite("Time trigger at schema", () => {
   const valid: [string, string][] = [
     ["HH:MM:SS", "\"13:30:00\""],
     ["HH:MM", "\"13:30\""],
+    ["a one-digit hour", "\"7:30\""],
+    ["a one-digit hour with seconds", "\"7:30:15\""],
     ["an input_datetime entity", "input_datetime.wake_up"],
     ["a sensor entity", "sensor.phone_next_alarm"],
     [
@@ -82,6 +84,7 @@ suite("Time trigger at schema", () => {
     ],
     ["two entities in one string", "\"input_datetime.a, sensor.b\""],
     ["an invalid time", "\"25:00\""],
+    ["a three-digit hour", "\"007:30\""],
   ];
   for (const [name, at] of invalid) {
     test(`rejects ${name}`, async () => {

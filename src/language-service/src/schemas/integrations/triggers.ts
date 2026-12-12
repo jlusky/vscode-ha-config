@@ -862,8 +862,8 @@ interface TimeTrigger extends TriggerMetadata {
    * When to trigger: a time of day ("13:30" or "13:30:00"), an input_datetime or sensor entity, an entity with an offset, or a limited template. Or a list mixing any of these.
    * https://www.home-assistant.io/docs/automation/trigger/#time-trigger
    *
-   * @TJS-pattern ^((input_datetime|sensor)\.(?!_)[\da-z_]+(?<!_)|(?:[01]\d|2[0123]):(?:[012345]\d)(:(?:[012345]\d))?|\s*\{[{%#][\s\S]*)$
-   * @items.pattern ^((input_datetime|sensor)\.(?!_)[\da-z_]+(?<!_)|(?:[01]\d|2[0123]):(?:[012345]\d)(:(?:[012345]\d))?|\s*\{[{%#][\s\S]*)$
+   * @TJS-pattern ^((input_datetime|sensor)\.(?!_)[\da-z_]+(?<!_)|(?:[01]?\d|2[0123]):(?:[012345]\d)(:(?:[012345]\d))?|\s*\{[{%#][\s\S]*)$
+   * @items.pattern ^((input_datetime|sensor)\.(?!_)[\da-z_]+(?<!_)|(?:[01]?\d|2[0123]):(?:[012345]\d)(:(?:[012345]\d))?|\s*\{[{%#][\s\S]*)$
    */
   at: TimeTriggerAt | TimeTriggerAt[];
 
