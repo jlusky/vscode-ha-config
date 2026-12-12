@@ -5,17 +5,14 @@
 import {
   Data,
   Entities,
-  InputDatetimeEntities,
   InputNumberEntity,
   Template,
   TimePeriod,
   ZoneEntity,
-  Times,
   DeviceTrackerEntities,
   PersonEntities,
   ZoneEntities,
-  SensorEntities,
-  SensorEntityOffsetOrList,
+  InputDatetimeEntity,
   NumberEntity,
   SensorEntity,
   CalendarEntity,
@@ -820,6 +817,24 @@ interface TemplateTrigger extends TriggerMetadata {
   variables?: Data;
 }
 
+interface TimeTriggerEntityOffset {
+  /**
+   * The input_datetime or sensor entity to trigger on.
+   * https://www.home-assistant.io/docs/automation/trigger/#sensors-of-datetime-device-class-with-offsets
+   */
+  entity_id: InputDatetimeEntity | SensorEntity;
+
+  /**
+   * Optional offset from the entity's time, for example "-00:10:00" for 10 minutes before.
+   * https://www.home-assistant.io/docs/automation/trigger/#sensors-of-datetime-device-class-with-offsets
+   */
+  offset?: TimePeriod;
+}
+
+// The string forms are checked by the patterns on TimeTrigger.at: a time of day, one
+// input_datetime or sensor entity, or a template
+type TimeTriggerAt = string | TimeTriggerEntityOffset;
+
 interface TimeTrigger extends TriggerMetadata {
   /**
    * Alias for the time trigger.
@@ -844,13 +859,13 @@ interface TimeTrigger extends TriggerMetadata {
   enabled?: boolean;
 
   /**
-   * Time of day to trigger on, in HH:MM:SS, 24 hours clock format. For example: "13:30:00"
-   * Also accepts input_datetime entities (e.g., input_datetime.start_of_day), or sensor entities (e.g., sensor.sunrise) with an optional time offset.
+   * When to trigger: a time of day ("13:30" or "13:30:00"), an input_datetime or sensor entity, an entity with an offset, or a limited template. Or a list mixing any of these.
+   * https://www.home-assistant.io/docs/automation/trigger/#time-trigger
    *
-   * @TJS-pattern ^((input_datetime|sensor)\.(?!_)[\da-z_]+(?<!_)\s?(?:,\s?(input_datetime|sensor)\.(?!_)[\da-z_]+(?<!_))*|(?:[01]\d|2[0123]):(?:[012345]\d)(:(?:[012345]\d))?)$
-   * @items.pattern ^((input_datetime|sensor)\.(?!_)[\da-z_]+(?<!_)|(?:[01]\d|2[0123]):(?:[012345]\d)(:(?:[012345]\d))?)$
+   * @TJS-pattern ^((input_datetime|sensor)\.(?!_)[\da-z_]+(?<!_)|(?:[01]\d|2[0123]):(?:[012345]\d)(:(?:[012345]\d))?|\s*\{[{%#][\s\S]*)$
+   * @items.pattern ^((input_datetime|sensor)\.(?!_)[\da-z_]+(?<!_)|(?:[01]\d|2[0123]):(?:[012345]\d)(:(?:[012345]\d))?|\s*\{[{%#][\s\S]*)$
    */
-  at: Times | InputDatetimeEntities | SensorEntities | SensorEntityOffsetOrList;
+  at: TimeTriggerAt | TimeTriggerAt[];
 
   /**
    * Optional days of the week on which the time trigger may fire.
