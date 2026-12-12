@@ -199,6 +199,12 @@ export interface Item {
 
 interface BaseItem {
   /**
+   * Defines templates for attributes of the entity: a mapping of attribute names to templates, or one template that returns all the attributes as a mapping.
+   * https://www.home-assistant.io/integrations/template#attributes
+   */
+  attributes?: { [key: string]: Template } | Template;
+
+  /**
    * Defines a template to get the available state of the entity. If the template either fails to render or returns True, "1", "true", "yes", "on", "enable", or a non-zero number, the entity will be available.
    * https://www.home-assistant.io/integrations/template#availability
    */
@@ -298,12 +304,6 @@ interface AlarmControlPanelItem extends BaseItem {
 }
 
 export interface BinarySensorItem extends BaseItem {
-  /**
-   * Defines a template to get the available state of the entity. If the template either fails to render or returns True, "1", "true", "yes", "on", "enable", or a non-zero number, the entity will be available.
-   * https://www.home-assistant.io/integrations/template#availability
-   */
-  attributes?: { [key: string]: Template };
-
   /**
    * **Requires a trigger**. After how much time the entity should turn off after it rendered ‘on’.
    * https://www.home-assistant.io/integrations/template#auto_off
@@ -758,12 +758,6 @@ interface SelectItem extends BaseItem {
 
 export interface SensorItem extends BaseItem {
   /**
-   * Defines a template to get the available state of the entity. If the template either fails to render or returns True, "1", "true", "yes", "on", "enable", or a non-zero number, the entity will be available.
-   * https://www.home-assistant.io/integrations/template#availability
-   */
-  attributes?: { [key: string]: Template };
-
-  /**
    * Sets the class of the device, changing the device state and icon that is displayed on the UI (see below). It does not set the unit_of_measurement.
    * https://www.home-assistant.io/integrations/template#device_class
    */
@@ -889,12 +883,6 @@ interface UpdateItem extends BaseItem {
 }
 
 interface VacuumItem extends BaseItem {
-  /**
-   * Defines a template for custom attributes.
-   * https://www.home-assistant.io/integrations/template#attributes
-   */
-  attributes?: { [key: string]: Template };
-
   /**
    * Defines a template to get the battery level of the vacuum. Legal values are numbers between 0 and 100.
    * https://www.home-assistant.io/integrations/template#battery_level
