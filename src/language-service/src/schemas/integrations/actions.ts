@@ -37,6 +37,7 @@ export type Action =
   | SceneAction
   | ServiceAction
   | SequenceAction
+  | SetConversationResponseAction
   | StopAction
   | WaitForTriggerAction
   | WaitTemplateAction
@@ -470,6 +471,31 @@ export interface ServiceAction extends ActionMetadata {
    * https://www.home-assistant.io/docs/scripts/service-calls/#use-templates-to-handle-response-data
    */
   response_variable?: string;
+}
+
+export interface SetConversationResponseAction extends ActionMetadata {
+  /**
+   * Alias for the set conversation response action.
+   */
+  alias?: string;
+
+  /**
+   * Every individual action can be disabled, without removing it.
+   * https://www.home-assistant.io/docs/scripts/#disabling-an-action
+   */
+  enabled?: boolean;
+
+  /**
+   * Set it to true if you’d like to continue the action sequence, regardless of whether that action encounters an error.
+   * https://www.home-assistant.io/docs/scripts/#continuing-on-error
+   */
+  continue_on_error?: boolean;
+
+  /**
+   * The response Assist gives when a conversation trigger started the automation. A template, or null for no response.
+   * https://www.home-assistant.io/docs/scripts/#respond-to-a-conversation
+   */
+  set_conversation_response: Template | null;
 }
 
 export interface StopAction extends ActionMetadata {
