@@ -16,7 +16,10 @@
     "strict": false,
     // Honour package "exports" (vscode-languageclient/-server 10+ and
     // vscode-languageserver-protocol 3.18 ship types only there); matches src/language-service
-    "moduleResolution": "bundler"
+    "moduleResolution": "bundler",
+    // TypeScript 7 loads no @types packages unless they're listed or imported; the tests use
+    // Mocha's globals (suite, test, setup) without importing it
+    "types": ["mocha"]
   },
   "include": ["src/**/*.ts", "src/**/*.json"],
   "exclude": ["node_modules", ".vscode-test", "server"]
