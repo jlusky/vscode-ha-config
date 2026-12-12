@@ -7,7 +7,8 @@ import {
 import { IHaConnection } from "../home-assistant/haConnection";
 
 export class LabelCompletionContribution implements JSONWorkerContribution {
-  public static propertyMatches: string[] = ["label_id", "label"];
+  // Only label_id refers to a label; a key named label is ordinary data, such as a variable
+  public static propertyMatches: string[] = ["label_id"];
 
   constructor(private haConnection: IHaConnection) {}
 

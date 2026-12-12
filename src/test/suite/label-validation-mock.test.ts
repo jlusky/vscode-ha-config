@@ -177,19 +177,29 @@ group:
     target:
       label_id: [lighting, non_existing] # One exists, one doesn't
 
-# Test with "label" property instead of "label_id"
+# A flow mapping
+group:
+  flow_group:
+    target: {entity_id: light.kitchen, label_id: flow_missing}
+
+# Keys that aren't label_id are ordinary data, not labels (issue #182)
 automation:
-  - alias: "Test Label Property"
-    trigger:
-      - platform: state
-        entity_id: light.test
-    action:
-      - service: light.turn_on
-        target:
-          label: security                 # This exists
-      - service: light.turn_off
-        target:
-          label: missing_label            # This doesn't exist
+  - alias: "Not labels"
+    triggers:
+      - trigger: state
+        entity_id: switch.example
+    variables:
+      label: Garage SLZB (Garage)
+      my_label_id: not_a_label
+    actions:
+      - repeat:
+          for_each:
+            - label: solar_estimate_kwh
+              val: "{{ 1 }}"
+          sequence: []
+      - service: notify.notify
+        data:
+          message: "label_id: in_a_value"
 `;
 
     const document = TextDocument.create(
@@ -216,7 +226,7 @@ automation:
     }
 
     // We should have exactly 4 unknown label diagnostics
-    assert.strictEqual(labelDiagnostics.length, 4, 
+    assert.strictEqual(labelDiagnostics.length, 4,
       `Expected 4 unknown label diagnostics, got ${labelDiagnostics.length}`);
 
     // Check that the diagnostics are for the correct labels
@@ -224,7 +234,7 @@ automation:
       "non_existing_label",
       "fake_label",
       "non_existing",
-      "missing_label"
+      "flow_missing"
     ];
 
     const foundUnknownLabels = labelDiagnostics.map(d => {
@@ -272,20 +282,19 @@ automation:
       - service: light.toggle
         target:
           label_id: unknown_label                   # Unknown label, should be flagged
-          
-# Test with "label" property
+
 script:
   test_script:
     sequence:
       - service: homeassistant.turn_on
         target:
-          label: "{{ template_label }}"             # Template, should be skipped
+          label_id: "{{ template_label }}"          # Template, should be skipped
       - service: homeassistant.turn_off
         target:
-          label: !secret secret_label               # Secret, should be skipped
+          label_id: !secret secret_label            # Secret, should be skipped
       - service: homeassistant.toggle
         target:
-          label: missing_label_test                 # Unknown label, should be flagged
+          label_id: missing_label_test              # Unknown label, should be flagged
 `;
 
     const document = TextDocument.create(

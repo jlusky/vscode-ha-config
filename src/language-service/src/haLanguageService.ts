@@ -38,6 +38,12 @@ import { Includetype } from "./haConfig/dto";
 import { IConfigurationService } from "./configuration";
 import { applyIgnoreDirectives } from "./utils/ignoreDirectives";
 
+// Where a key the validators look for can start: at the start of the line (after the
+// indentation and any list dashes), or after "{" or "," in a flow mapping. The key may be
+// quoted. This keeps them from matching keys that only end in the name (my_label:) or text
+// inside a value (name: set area: kitchen).
+const KEY_START = String.raw`(?:^\s*(?:-\s+)*|[{,]\s*)["']?`;
+
 export class HomeAssistantLanguageService {
   private templateCache = new Map<string, { value: string; timestamp: number }>();
   private readonly CACHE_DURATION = 30000; // 30 seconds
@@ -380,7 +386,7 @@ export class HomeAssistantLanguageService {
         
         // Find entity ID properties that need validation
         for (const propertyName of EntityIdCompletionContribution.propertyMatches) {
-          const propertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*([^\\s\\n#]+)`, "g");
+          const propertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*([^\\s\\n#]+)`, "g");
           let match;
           
           while ((match = propertyRegex.exec(line)) !== null) {
@@ -429,7 +435,7 @@ export class HomeAssistantLanguageService {
           }
           
           // Also check for entity arrays (entity_id: [entity1, entity2])
-          const arrayPropertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*\\[([^\\]]+)\\]`, "g");
+          const arrayPropertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*\\[([^\\]]+)\\]`, "g");
           let arrayMatch;
           
           while ((arrayMatch = arrayPropertyRegex.exec(line)) !== null) {
@@ -567,7 +573,7 @@ export class HomeAssistantLanguageService {
         // Find area ID properties that need validation
         for (const propertyName of AreaCompletionContribution.propertyMatches) {
           // Check for single area values first: area_id: area_name
-          const propertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*([^\\s\\n#\\[]+)`, "g");
+          const propertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*([^\\s\\n#\\[,}]+)`, "g");
           let match;
           
           while ((match = propertyRegex.exec(line)) !== null) {
@@ -626,7 +632,7 @@ export class HomeAssistantLanguageService {
           }
           
           // Also check for area arrays (area_id: [area1, area2])
-          const arrayPropertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*\\[([^\\]]+)\\]`, "g");
+          const arrayPropertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*\\[([^\\]]+)\\]`, "g");
           let arrayMatch;
           
           while ((arrayMatch = arrayPropertyRegex.exec(line)) !== null) {
@@ -782,7 +788,7 @@ export class HomeAssistantLanguageService {
         // Find device ID properties that need validation
         for (const propertyName of DeviceCompletionContribution.propertyMatches) {
           // Check for single device values first: device_id: device_name
-          const propertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*([^\\s\\n#\\[]+)`, "g");
+          const propertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*([^\\s\\n#\\[,}]+)`, "g");
           let match;
           
           while ((match = propertyRegex.exec(line)) !== null) {
@@ -841,7 +847,7 @@ export class HomeAssistantLanguageService {
           }
           
           // Also check for device arrays (device_id: [device1, device2])
-          const arrayPropertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*\\[([^\\]]+)\\]`, "g");
+          const arrayPropertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*\\[([^\\]]+)\\]`, "g");
           let arrayMatch;
           
           while ((arrayMatch = arrayPropertyRegex.exec(line)) !== null) {
@@ -997,7 +1003,7 @@ export class HomeAssistantLanguageService {
         // Find floor ID properties that need validation
         for (const propertyName of FloorCompletionContribution.propertyMatches) {
           // Check for single floor values first: floor_id: floor_name
-          const propertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*([^\\s\\n#\\[]+)`, "g");
+          const propertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*([^\\s\\n#\\[,}]+)`, "g");
           let match;
           
           while ((match = propertyRegex.exec(line)) !== null) {
@@ -1056,7 +1062,7 @@ export class HomeAssistantLanguageService {
           }
           
           // Also check for floor arrays (floor_id: [floor1, floor2])
-          const arrayPropertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*\\[([^\\]]+)\\]`, "g");
+          const arrayPropertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*\\[([^\\]]+)\\]`, "g");
           let arrayMatch;
           
           while ((arrayMatch = arrayPropertyRegex.exec(line)) !== null) {
@@ -1335,7 +1341,7 @@ export class HomeAssistantLanguageService {
         // Find label ID properties that need validation
         for (const propertyName of LabelCompletionContribution.propertyMatches) {
           // Check for single label values first: label_id: label_name
-          const propertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*([^\\s\\n#\\[]+)`, "g");
+          const propertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*([^\\s\\n#\\[,}]+)`, "g");
           let match;
           
           while ((match = propertyRegex.exec(line)) !== null) {
@@ -1399,7 +1405,7 @@ export class HomeAssistantLanguageService {
           }
           
           // Also check for label arrays (label_id: [label1, label2])
-          const arrayPropertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*\\[([^\\]]+)\\]`, "g");
+          const arrayPropertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*\\[([^\\]]+)\\]`, "g");
           let arrayMatch;
           
           while ((arrayMatch = arrayPropertyRegex.exec(line)) !== null) {
@@ -1577,7 +1583,7 @@ export class HomeAssistantLanguageService {
         // Find action properties that need validation (both "service" and "action")
         for (const propertyName of ServicesCompletionContribution.propertyMatches) {
           // Check for single action values first: action: domain.action_name
-          const propertyRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*([^\\s\\n#\\[]+)`, "g");
+          const propertyRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*([^\\s\\n#\\[,}]+)`, "g");
           let match;
           
           while ((match = propertyRegex.exec(line)) !== null) {
@@ -1639,7 +1645,7 @@ export class HomeAssistantLanguageService {
           }
           
           // Check for array values: action: [domain.action1, domain.action2]
-          const arrayRegex = new RegExp(`\\s*${propertyName}\\s*:\\s*\\[([^\\]]+)\\]`, "g");
+          const arrayRegex = new RegExp(`${KEY_START}${propertyName}["']?\\s*:\\s*\\[([^\\]]+)\\]`, "g");
           let arrayMatch;
           
           while ((arrayMatch = arrayRegex.exec(line)) !== null) {
