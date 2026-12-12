@@ -1,0 +1,261 @@
+import { strict as assert } from "node:assert";
+import { TextDocument } from "vscode-languageserver-textdocument";
+import { getLanguageService } from "yaml-language-server/out/src/languageservice/yamlLanguageService";
+import { HomeAssistantLanguageService } from "../../language-service/src/haLanguageService";
+import { SchemaServiceForIncludes } from "../../language-service/src/schemas/schemaService";
+import { HomeAssistantConfiguration } from "../../language-service/src/haConfig/haConfig";
+import {
+  ValidateConfigError,
+  ValidateConfigRequest,
+  ValidateConfigResult,
+} from "../../language-service/src/home-assistant/haConnection";
+
+// Home Assistant's validate_config command checks automations and scripts, and its errors are
+// shown where they are in the document
+
+class MockFileAccessor {
+  async getFileContents(): Promise<string> {
+    return "";
+  }
+  getRelativePath(): string {
+    return "";
+  }
+  getRelativePathAsFileUri(): string {
+    return "";
+  }
+  async getFilesInFolderRelativeFromAsFileUri(): Promise<string[]> {
+    return [];
+  }
+}
+
+suite("Validate with Home Assistant", () => {
+  let languageService: HomeAssistantLanguageService;
+  let requests: ValidateConfigRequest[];
+  // What the mock Home Assistant answers to a request
+  let answer: (request: ValidateConfigRequest) => Promise<ValidateConfigResult | undefined>;
+  let configuration: { isConfigured: boolean; validateWithHomeAssistant: boolean };
+
+  setup(async () => {
+    requests = [];
+    answer = async () => ({});
+    configuration = { isConfigured: true, validateWithHomeAssistant: true };
+    const connection = {
+      tryConnect: async (): Promise<void> => undefined,
+      getAreaCompletions: async (): Promise<never[]> => [],
+      getDeviceCompletions: async (): Promise<never[]> => [],
+      getFloorCompletions: async (): Promise<never[]> => [],
+      getLabelCompletions: async (): Promise<never[]> => [],
+      getHassEntities: async (): Promise<undefined> => undefined,
+      getHassEntityRegistry: async () => ({}),
+      getHassServices: async (): Promise<undefined> => undefined,
+      validateConfig: (request: ValidateConfigRequest) => {
+        requests.push(request);
+        return answer(request);
+      },
+    };
+    languageService = new HomeAssistantLanguageService(
+      getLanguageService({
+        schemaRequestService: async () => "",
+        workspaceContext: null as any,
+        telemetry: undefined,
+      }),
+      new HomeAssistantConfiguration(new MockFileAccessor() as any),
+      connection as any,
+      [],
+      await SchemaServiceForIncludes.create(),
+      () => undefined,
+      () => undefined,
+      configuration as any,
+    );
+  });
+
+  let version = 0;
+  // Home Assistant's errors for the text, as "line:column-column message"
+  async function errors(text: string): Promise<string[]> {
+    const document = TextDocument.create(`file:///validate-${++version}.yaml`, "yaml", 1, text);
+    const diagnostics = await languageService.getDiagnostics(document);
+    return diagnostics
+      .filter((d) => d.code === "invalid-config")
+      .map((d) => {
+        const { start, end } = d.range;
+        return `${start.line}:${start.character}-${end.character} ${d.message}`;
+      })
+      .sort();
+  }
+
+  const invalid = (...errs: ValidateConfigError[]) => ({
+    valid: false,
+    error: errs[0]?.message ?? null,
+    errors: errs,
+  });
+
+  test("sends each automation's blocks, with the singular keys as plural", async () => {
+    const text = [
+      "- id: one",
+      "  trigger:",
+      "    - platform: state",
+      "      entity_id: light.kitchen",
+      "  condition: []",
+      "  action:",
+      "    - action: light.turn_on",
+      "- id: two",
+      "  triggers:",
+      "    trigger: time",
+      "    at: 12:00:00",
+      "  conditions:",
+      "    - condition: state",
+      "      entity_id: sun.sun",
+      "      state: on",
+      "  actions:",
+      "    action: light.turn_off",
+      "",
+    ].join("\n");
+    assert.deepEqual(await errors(text), []);
+    assert.deepEqual(requests, [
+      {
+        triggers: [{ platform: "state", entity_id: "light.kitchen" }],
+        actions: [{ action: "light.turn_on" }],
+      },
+      {
+        // Read as Home Assistant reads YAML (1.1): 12:00:00 is a number of seconds, on is true
+        triggers: { trigger: "time", at: 43200 },
+        conditions: [{ condition: "state", entity_id: "sun.sun", state: true }],
+        actions: { action: "light.turn_off" },
+      },
+    ]);
+  });
+
+  test("shows each error at its path", async () => {
+    answer = async () => ({
+      triggers: { valid: true, error: null, errors: [] },
+      actions: invalid(
+        { message: "Entity ID nope is an invalid entity ID", path: [0, "target", "entity_id"] },
+        { message: "required key not provided", path: [1, "data", "message"] },
+        { message: "extra keys not allowed", path: [1, "wat"], code: "extra_keys_not_allowed" },
+        { message: "Unexpected value for condition", path: [2] },
+      ),
+    });
+    const text = [
+      "automation:",
+      "  - triggers:",
+      "      - trigger: homeassistant",
+      "        event: start",
+      "    actions:",
+      "      - action: light.turn_on",
+      "        target:",
+      "          entity_id: nope",
+      "      - action: notify.notify",
+      "        data:",
+      "          title: Hi",
+      "        wat: 1",
+      "      - condition: nope",
+      "",
+    ].join("\n");
+    assert.deepEqual(await errors(text), [
+      "11:8-11 extra keys not allowed",
+      "12:8-23 Unexpected value for condition",
+      "7:21-25 Entity ID nope is an invalid entity ID",
+      "9:8-12 required key not provided",
+    ]);
+  });
+
+  test("shows an error without a path at the block's key, and a single item as item 0", async () => {
+    answer = async () => ({
+      triggers: { valid: false, error: "Invalid trigger", errors: undefined },
+      actions: invalid({ message: "expected a dictionary", path: [0, "data"] }),
+    });
+    const text = [
+      "- triggers:",
+      "    trigger: nope",
+      "  actions:",
+      "    action: light.turn_on",
+      "    data: 5",
+      "",
+    ].join("\n");
+    assert.deepEqual(await errors(text), [
+      "0:2-10 Invalid trigger",
+      "4:10-11 expected a dictionary",
+    ]);
+  });
+
+  test("checks a script's sequence as actions, nested steps as part of it", async () => {
+    answer = async () => ({
+      actions: invalid({
+        message: "Unknown action",
+        path: [0, "repeat", "sequence", 0, "action"],
+      }),
+    });
+    const text = [
+      "morning:",
+      "  alias: Morning",
+      "  sequence:",
+      "    - repeat:",
+      "        count: 2",
+      "        sequence:",
+      "          - action: light.nope",
+      "",
+    ].join("\n");
+    assert.deepEqual(await errors(text), ["6:20-30 Unknown action"]);
+    assert.equal(requests.length, 1);
+    assert.deepEqual(Object.keys(requests[0]), ["actions"]);
+  });
+
+  test("leaves out blueprints, tagged blocks, empty blocks and things that only look alike", async () => {
+    const text = [
+      "automation:",
+      "  - triggers:",
+      "      - trigger: state",
+      "        entity_id: !secret door",
+      "    conditions:",
+      "    actions:",
+      "      - action: light.turn_on",
+      "views:",
+      "  - cards:",
+      "      - type: button",
+      "        tap_action:",
+      "          action: perform-action",
+      "        trigger: something",
+      "---",
+      "blueprint:",
+      "  name: Test",
+      "triggers:",
+      "  - trigger: state",
+      "    entity_id: !input sensor",
+      "actions: []",
+      "",
+    ].join("\n");
+    assert.deepEqual(await errors(text), []);
+    // Only the automation's actions: its triggers have a tag and its conditions are empty
+    assert.deepEqual(requests, [{ actions: [{ action: "light.turn_on" }] }]);
+  });
+
+  test("doesn't send an unchanged automation again", async () => {
+    const text = "- triggers:\n    - trigger: homeassistant\n      event: start\n  actions: []\n";
+    await errors(text);
+    await errors(text);
+    await errors(text.replace("start", "shutdown"));
+    assert.equal(requests.length, 2);
+  });
+
+  test("shows nothing when Home Assistant gives no answer or refuses", async () => {
+    const text = "- triggers:\n    - trigger: homeassistant\n      event: start\n";
+    answer = async () => undefined;
+    assert.deepEqual(await errors(text), []);
+    answer = async () => {
+      throw { code: "unknown_command", message: "Unknown command." };
+    };
+    assert.deepEqual(await errors(text), []);
+    // Not asked again for a while after it refuses
+    assert.deepEqual(await errors(text.replace("start", "shutdown")), []);
+    assert.equal(requests.length, 2);
+  });
+
+  test("doesn't ask when the setting is off", async () => {
+    configuration.validateWithHomeAssistant = false;
+    assert.deepEqual(
+      await errors("- triggers:\n    - trigger: homeassistant\n      event: start\n"),
+      [],
+    );
+    assert.equal(requests.length, 0);
+  });
+});
