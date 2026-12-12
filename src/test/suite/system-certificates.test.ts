@@ -77,7 +77,9 @@ suite("System certificates", () => {
   });
 
   suite("Home Assistant connection", () => {
-    // A connection whose connecting is only counted, with the certificate settings it applies
+    // A connected HaConnection whose connecting is faked: counted, and successful or not as
+    // connectSucceeds says, storing the settings on success like createConnection. Also records
+    // the certificate settings it applies.
     function connection(settings: { useSystemCertificates: boolean; ignoreCertificates: boolean }) {
       const configuration = {
         isConfigured: true,
@@ -90,20 +92,26 @@ suite("System certificates", () => {
       const haConnection = new HaConnection(configuration as any, {
         apply: (enabled: boolean) => applied.push(enabled),
       });
-      let connects = 0;
+      const state = { connects: 0, connectSucceeds: true };
+      const connect = (): void => {
+        (haConnection as any).connection = { close: (): void => undefined };
+        (haConnection as any).lastSuccessfulConfig = {
+          token: configuration.token,
+          url: configuration.url,
+          ignoreCertificates: configuration.ignoreCertificates,
+          useSystemCertificates: configuration.useSystemCertificates,
+          devMockConnection: configuration.devMockConnection,
+        };
+      };
       haConnection.tryConnect = async (): Promise<void> => {
-        connects++;
+        state.connects++;
+        if (state.connectSucceeds) {
+          connect();
+        }
       };
-      // As after a successful connection with these settings
-      (haConnection as any).lastSuccessfulConfig = {
-        token: configuration.token,
-        url: configuration.url,
-        ignoreCertificates: configuration.ignoreCertificates,
-        useSystemCertificates: configuration.useSystemCertificates,
-        devMockConnection: false,
-      };
+      connect();
       const agent = () => (haConnection as any).getHttpsAgent();
-      return { configuration, haConnection, applied, agent, connects: () => connects };
+      return { configuration, haConnection, applied, agent, state, connects: () => state.connects };
     }
 
     test("reconnects when useSystemCertificates changes, with a new agent for REST calls", async () => {
@@ -123,6 +131,29 @@ suite("System certificates", () => {
       // setting before it's made
       assert.notEqual(c.agent(), firstAgent);
       assert.deepEqual(c.applied, [true, false]);
+    });
+
+    test("doesn't treat a failed reconnect as a success, and tries again on the next change", async () => {
+      const c = connection({ useSystemCertificates: true, ignoreCertificates: false });
+
+      c.state.connectSucceeds = false;
+      c.configuration.useSystemCertificates = false;
+      await c.haConnection.notifyConfigUpdate();
+      assert.equal(c.connects(), 1);
+      assert.equal((c.haConnection as any).connection, undefined);
+      // The failed attempt's settings aren't stored as the last that worked
+      assert.equal((c.haConnection as any).lastSuccessfulConfig.useSystemCertificates, true);
+
+      // Put back to the last value that worked: not a change, but not connected either
+      c.state.connectSucceeds = true;
+      c.configuration.useSystemCertificates = true;
+      await c.haConnection.notifyConfigUpdate();
+      assert.equal(c.connects(), 2);
+      assert.notEqual((c.haConnection as any).connection, undefined);
+
+      // Connected again: an unrelated change doesn't reconnect
+      await c.haConnection.notifyConfigUpdate();
+      assert.equal(c.connects(), 2);
     });
 
     test("checks REST certificates as ignoreCertificates says", () => {

@@ -512,12 +512,21 @@ export class HaConnection implements IHaConnection {
       this.lastSuccessfulConfig.devMockConnection !==
       this.configurationService.devMockConnection;
     
-    if (!tokenChanged && !urlChanged && !certSettingChanged && !mockSettingChanged) {
+    const changed = tokenChanged || urlChanged || certSettingChanged || mockSettingChanged;
+    // Without a connection, any change is a reason to try again: the last attempt may have
+    // failed, and lastSuccessfulConfig is only what last worked, so a setting put back to that
+    // value wouldn't count as a change
+    const connected = this.connection !== undefined;
+    if (!changed && connected) {
       console.log("No relevant configuration changes detected, skipping reconnection");
       return;
     }
-    
-    console.log("Configuration changes detected, reconnecting to Home Assistant...");
+
+    if (changed) {
+      console.log("Configuration changes detected, reconnecting to Home Assistant...");
+    } else {
+      console.log("Not connected to Home Assistant, trying to connect again...");
+    }
     if (tokenChanged) {
       console.log("Token has changed, reconnection required");
     }
@@ -545,63 +554,17 @@ export class HaConnection implements IHaConnection {
     // Clear caches to release memory
     this.currentEntitiesCache = undefined;
     this.currentServicesCache = undefined;
-    
-    try {
-      await this.tryConnect();
+
+    // tryConnect doesn't throw: a failure is logged, and reported with onConnectionFailed, by
+    // createConnection. On success, createConnection also stores lastSuccessfulConfig and calls
+    // onConnectionEstablished, so only the outcome is logged here.
+    await this.tryConnect();
+    if (this.connection !== undefined) {
       console.log("Successfully reconnected to Home Assistant after configuration update");
-      
-      // Update last successful configuration
-      this.lastSuccessfulConfig = {
-        token: this.configurationService.token,
-        url: this.configurationService.url,
-        ignoreCertificates: this.configurationService.ignoreCertificates,
-        useSystemCertificates: this.configurationService.useSystemCertificates,
-        // Stored too, or it always differs from the setting and every change reconnects
-        devMockConnection: this.configurationService.devMockConnection,
-      };
-      
-      // Notify about successful reconnection
-      if (this.onConnectionEstablished) {
-        try {
-          // Get instance name if possible
-          let instanceName;
-          let version;
-          try {
-            const configResponse = await this.callApi("get", "config");
-            if (configResponse && typeof configResponse === "object") {
-              instanceName = configResponse.location_name;
-              version = configResponse.version;
-            }
-          } catch (error) {
-            console.log("Could not fetch Home Assistant instance name after reconnection:", error);
-          }
-          
-          this.onConnectionEstablished({
-            name: instanceName,
-            version: version
-          });
-        } catch (cbError) {
-          console.error("Error in connection established callback after config update:", cbError);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to reconnect after configuration update:", error);
-      
-      // Notify about connection failure
-      if (this.onConnectionFailed) {
-        let errorMessage = "Unknown error";
-        if (typeof error === "string") {
-          errorMessage = error;
-        } else if (error && typeof error === "object" && "message" in error) {
-          errorMessage = error.message as string;
-        }
-        try {
-          this.onConnectionFailed(errorMessage);
-        } catch (cbError) {
-          console.error("Error in connection failed callback after config update:", cbError);
-        }
-      }
-      // Error is already displayed in logs via error handler
+    } else if (!this.configurationService.isConfigured) {
+      console.log("Not reconnecting to Home Assistant: the URL or token is missing");
+    } else {
+      console.log("Could not reconnect to Home Assistant after configuration update");
     }
   };
 
