@@ -1178,8 +1178,13 @@ export class HomeAssistantLanguageService {
         return null;
       }
       
+      // The value is the rest of the line, which can have more than one block: [{...}, {...}]
+      const lineStart = document.offsetAt({ line: lineNumber, character: 0 });
+      const valueStart = lineStart + line.length - line.slice(line.indexOf(":") + 1).trimStart().length;
+      const valueEnd = lineStart + line.trimEnd().length - 1;
+
       // Render the template
-      const renderedValue = await this.renderTemplate(templateValue, text);
+      const renderedValue = await this.renderTemplate(templateValue, text, valueStart, valueEnd);
       if (renderedValue === null) {
         return null;
       }
@@ -1223,11 +1228,11 @@ export class HomeAssistantLanguageService {
     return value.includes("{{") && value.includes("}}");
   }
 
-  private async renderTemplate(template: string, documentText: string): Promise<string | null> {
+  private async renderTemplate(template: string, documentText: string, start: number, end: number): Promise<string | null> {
     try {
       // Home Assistant logs an error for a template it renders without its variables, so don't
-      // ask it. Before the cache: in another file the same template may have all it needs
-      const runtimeNames = runtimeNamesInTemplate(template, documentText);
+      // ask it. Before the cache: in another block the same template may have all it needs
+      const runtimeNames = runtimeNamesInTemplate(template, documentText, start, end);
       if (runtimeNames.length > 0) {
         return (
           `This template can't be previewed here. It uses ${runtimeNames.join(", ")}, ` +
