@@ -16,6 +16,7 @@ import { repairAuthConfiguration } from "./auth/repair";
 import { HomeAssistantStatusBar } from "./status/statusBar";
 import { callServiceAndReport } from "./commands/callService";
 import { registerReloadCommands } from "./commands/reloadCommands";
+import { migrateOldExtensionSettings } from "./migration/oldExtensionSettings";
 import { claimHomeAssistantFilesWhenAvailable } from "./yamlExtension";
 import { isDevMockEnabled } from "./language-service/src/devMock";
 
@@ -45,6 +46,14 @@ export async function activate(
   // Initialize status bar
   const statusBar = new HomeAssistantStatusBar(context);
   context.subscriptions.push(statusBar);
+
+  // Take over the original extension's settings, before anything reads the ones it copies
+  let askedForConnection = false;
+  try {
+    askedForConnection = await migrateOldExtensionSettings(context);
+  } catch (error) {
+    console.error("Failed to migrate the original extension's settings:", error);
+  }
 
   // Attempt to migrate token from settings to SecretStorage if needed
   try {
@@ -543,6 +552,9 @@ export async function activate(
   if (AuthManager.usesWorkspaceCredentials() && !(await AuthManager.hasCredentials(context))) {
     AuthManager.showIncompleteWorkspaceCredentials();
   } else if (!(await AuthManager.hasCredentials(context))) {
+    if (askedForConnection) {
+      return; // The warning about the original extension's settings already asks for it
+    }
     // Delay the message slightly to avoid race conditions with other startup messages
     setTimeout(() => {
       const manageAuthCommandText = "Manage Authentication";

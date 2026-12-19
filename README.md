@@ -20,7 +20,19 @@ This is a fork of [Home Assistant Config Helper](https://github.com/keesschollaa
 It's published as a separate extension, `blown.vscode-ha-config`, and doesn't update the original. If you're switching from the original:
 
 - Uninstall or disable `keesschollaart.vscode-home-assistant` first. With both enabled you get every warning and completion twice.
-- Settings and commands start with `vscode-ha-config.` instead of `vscode-home-assistant.`, and settings from the original aren't read, so set them again. The `HASS_SERVER`, `HASS_TOKEN` and `SUPERVISOR_TOKEN` environment variables work as before.
+- Settings and commands start with `vscode-ha-config.` instead of `vscode-home-assistant.`. The first time it runs, HA Config copies `ignoreCertificates`, `disableAutomaticFileAssociation` and `autoRenderTemplates` from your user settings, unless you've already set the new ones. Your old settings stay as they are.
+- Enter your Home Assistant URL and token again, as described in [Getting started](#getting-started). The original keeps them where other extensions can't read them.
+- Rename the original's settings in workspace settings, and its commands in `keybindings.json`, yourself. HA Config warns you once if it finds settings it couldn't move.
+- The `HASS_SERVER`, `HASS_TOKEN` and `SUPERVISOR_TOKEN` environment variables work as before.
+
+## How it's maintained
+
+This fork fully embraces agentic coding: AI agents do much of the programming, testing and review. It isn't vibe coded, though. Its maintainer has been maintaining open source software since 1997, and decides what gets built and what gets merged.
+
+- **Tests:** the original had 77 automated tests, and this fork has more than 300. They run on Linux and macOS before anything is released.
+- **Bugs from every fork:** we've gone through all the forks of the original and fixed every functional bug we found that still applied. The last check was in December 2026.
+- **Adversarial code review:** [CodeRabbit](https://www.coderabbit.ai/), an AI reviewer, automatically reviews pull requests and looks for ways the change could fail.
+- **Weekly dependency updates:** Dependabot looks for new versions every day. Minor updates are merged once all checks pass, and go out in an automatic weekly release.
 
 # Getting started
 
