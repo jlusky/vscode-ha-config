@@ -3,6 +3,18 @@ import { FileAccessor } from "../fileAccessor";
 import { HomeAssistantYamlFile } from "./haYamlFile";
 import { ScriptReferences, HaFileInfo, IncludeReferences } from "./dto";
 
+const MAIN_FILES = ["configuration.yaml", "ui-lovelace.yaml", "automations.yaml"];
+
+// Not searched for a configuration: these can be very large, and have none of the user's own
+const SKIPPED_FOLDERS: ReadonlySet<string> = new Set([
+  "custom_components",
+  "www",
+  "node_modules",
+  "deps",
+  "tts",
+  "__pycache__",
+]);
+
 export class HomeAssistantConfiguration {
   private files: FilesCollection;
 
@@ -155,61 +167,33 @@ export class HomeAssistantConfiguration {
     return allScripts;
   };
 
-  private getRootFiles = async (): Promise<string[]> => {
-    const filesInRoot = await this.fileAccessor.getFilesInFolder("");
-    const ourFiles = [
-      "configuration.yaml",
-      "ui-lovelace.yaml",
-      "automations.yaml",
-    ];
-    const ourFolders = [
-      path.join("blueprints", "automation") + path.sep,
-      path.join("blueprints", "script") + path.sep,
-      path.join("blueprints", "template") + path.sep,
-      "automations" + path.sep,
-      "custom_sentences" + path.sep,
-    ];
+  /** The main files of the configuration. Sets the folder it is in. */
+  private findMainFiles = async (): Promise<string[]> => {
+    const isMainFile = (file: string) => MAIN_FILES.includes(path.basename(file));
+    const folderOf = (file: string) => {
+      const folder = path.dirname(file);
+      return folder === "." ? "" : folder;
+    };
 
-    const rootFiles = ourFiles.filter((f) => filesInRoot.some((y) => y === f));
-    const subfolderFiles = filesInRoot.filter((f) =>
-      ourFolders.some((y) => f.startsWith(y)),
-    );
-    const files = [...rootFiles, ...subfolderFiles];
-
-    if (files.length === 0) {
-      const areOurFilesSomehwere = filesInRoot.filter((f) =>
-        ourFiles.some((ourFile) => f.endsWith(ourFile)),
-      );
-      if (areOurFilesSomehwere.length > 0) {
-        this.subFolder = areOurFilesSomehwere[0].substr(
-          0,
-          areOurFilesSomehwere[0].lastIndexOf(path.sep),
-        );
-        return areOurFilesSomehwere;
-      }
+    // Usually the workspace is the configuration folder, and its other folders needn't be read:
+    // custom_components alone can have thousands of files
+    const inRoot = await this.fileAccessor.getFilesInFolder("", { topLevelOnly: true });
+    let mainFiles = inRoot.filter(isMainFile);
+    if (mainFiles.length === 0) {
+      const anywhere = await this.fileAccessor.getFilesInFolder("", { skipFolders: SKIPPED_FOLDERS });
+      mainFiles = anywhere.filter(isMainFile);
     }
-
-    return files.map((x) => path.join(this.subFolder, x));
+    this.subFolder = mainFiles.length > 0 ? folderOf(mainFiles[0]) : "";
+    return mainFiles;
   };
 
   public discoverFiles = async (): Promise<void> => {
-    const rootFiles = await this.getRootFiles();
-
-    let results = [];
-    for (const rootFile of rootFiles) {
-      results.push(
-        this.discoverCore(
-          rootFile,
-          rootFile.substring(this.subFolder.length),
-          this.files,
-        ),
-      );
-    }
-    results = await Promise.all(results);
-    const result = results.pop();
-    if (result !== undefined) {
-      this.files = result;
-    }
+    const mainFiles = await this.findMainFiles();
+    await Promise.all(
+      mainFiles.map((file) =>
+        this.discoverCore(file, file.substring(this.subFolder.length), this.files),
+      ),
+    );
   };
 
   private discoverCore = async (

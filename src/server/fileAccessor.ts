@@ -3,22 +3,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as vscodeUri from "vscode-uri";
-
-export interface FileAccessor {
-  getFileContents(fileName: string): Promise<string>;
-  getFilesInFolder(subFolder: string): Promise<string[]>;
-  getFilesInFolderRelativeFrom(
-    subFolder: string,
-    relativeFrom: string,
-  ): Promise<string[]>;
-  getFilesInFolderRelativeFromAsFileUri(
-    subFolder: string,
-    relativeFrom: string,
-  ): Promise<string[]>;
-  getRelativePath(relativeFrom: string, filename: string): string;
-  getRelativePathAsFileUri(relativeFrom: string, filename: string): string;
-  fromUriToLocalPath(uri: string): string;
-}
+import { FileAccessor, FolderScanOptions } from "../language-service/src/fileAccessor";
 
 export class VsCodeFileAccessor implements FileAccessor {
   private ourRoot: string;
@@ -54,9 +39,19 @@ export class VsCodeFileAccessor implements FileAccessor {
 
   public async getFilesInFolder(
     subFolder: string,
-    filelist: string[] = [],
-    visitedDirs = new Set<string>(),
+    options: FolderScanOptions = {},
   ): Promise<string[]> {
+    const files: string[] = [];
+    await this.collectFiles(subFolder, options, files, new Set<string>());
+    return files;
+  }
+
+  private async collectFiles(
+    subFolder: string,
+    options: FolderScanOptions,
+    files: string[],
+    visitedDirs: Set<string>,
+  ): Promise<void> {
     // Resolve subfolder relative to workspace path
     const resolvedSubFolder = path.isAbsolute(subFolder)
       ? subFolder
@@ -70,61 +65,52 @@ export class VsCodeFileAccessor implements FileAccessor {
     } catch {
       // If we can't resolve the real path, skip this directory
       console.log(`Cannot resolve real path for ${normalizedSubFolder}`);
-      return filelist;
+      return;
     }
 
     // Check if we've already visited this directory (prevents infinite loops)
     if (visitedDirs.has(realPath)) {
       console.log(`Skipping already visited directory: ${normalizedSubFolder} (real path: ${realPath})`);
-      return filelist;
+      return;
     }
 
     // Mark this directory as visited
     visitedDirs.add(realPath);
 
     try {
-      const files = await fs.readdir(normalizedSubFolder);
-      for (const file of files) {
+      // The listing gives each entry's type, so there is no request for every file. On a
+      // network drive each request takes a round trip.
+      const entries = await fs.readdir(normalizedSubFolder, { withFileTypes: true });
+      for (const entry of entries) {
         // ignore dot files
-        if (file.charAt(0) === ".") {
+        if (entry.name.startsWith(".")) {
           continue;
         }
-        const filePath = path.join(normalizedSubFolder, file);
+        const filePath = path.join(normalizedSubFolder, entry.name);
 
-        // Use lstat to not follow symlinks automatically
-        let stat;
-        try {
-          stat = await fs.lstat(filePath);
-        } catch {
-          // Skip files we can't stat
-          continue;
-        }
-
-        if (stat.isSymbolicLink()) {
-          // For symlinks, check if they point to a directory
+        let isDirectory = entry.isDirectory();
+        let isFile = entry.isFile();
+        if (entry.isSymbolicLink()) {
           try {
-            const targetStat = await fs.stat(filePath);
-            if (targetStat.isDirectory()) {
-              // Recursively scan, but with visited directory tracking
-              filelist = await this.getFilesInFolder(filePath, filelist, visitedDirs);
-            } else {
-              // It's a file symlink, add it to the list
-              filelist = filelist.concat(filePath);
-            }
+            const target = await fs.stat(filePath);
+            isDirectory = target.isDirectory();
+            isFile = !isDirectory;
           } catch {
             // Broken symlink or permission issue, skip it
             console.log(`Skipping broken or inaccessible symlink: ${filePath}`);
+            continue;
           }
-        } else if (stat.isDirectory() && !file.startsWith(".")) {
-          filelist = await this.getFilesInFolder(filePath, filelist, visitedDirs);
-        } else if (stat.isFile()) {
-          filelist = filelist.concat(filePath);
+        }
+
+        if (isFile) {
+          files.push(filePath);
+        } else if (isDirectory && !options.topLevelOnly && !options.skipFolders?.has(entry.name)) {
+          await this.collectFiles(filePath, options, files, visitedDirs);
         }
       }
     } catch {
       console.log(`Cannot find the files in folder ${normalizedSubFolder}`);
     }
-    return filelist;
   }
 
   private dealtWithRelativeFrom = (relativeFrom: string): string => {
